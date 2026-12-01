@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scan des billets</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f5f0fa;--card:#fff;--tx:#3b2d57;--mut:#7b6d94;--gold:#c9a24b;--ok:#1f8a4c;--warn:#d98a00;--ko:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1626;--card:#2a2238;--tx:#efe9f8;--mut:#a89bc0}}
+:root[data-theme="dark"]{--bg:#1b1626;--card:#2a2238;--tx:#efe9f8;--mut:#a89bc0}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 Georgia,serif;padding:16px;max-width:520px;margin-inline:auto}
+h1{font-size:22px;margin:0 0 12px;color:var(--gold)}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;border:1px solid var(--gold)}
+button,input{font:inherit;border-radius:10px;border:1px solid var(--gold);padding:10px 14px;background:var(--card);color:var(--tx)}
+button{background:var(--gold);color:#fff;border:0;font-weight:bold}
+button.sec{background:transparent;color:var(--tx);border:1px solid var(--gold)}
+video{width:100%;border-radius:12px;background:#000;display:none}
+#res{border-radius:14px;padding:18px;text-align:center;font-size:20px;font-weight:bold;color:#fff;display:none;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:0}
+small{color:var(--mut)}
+</style></head><body>
+<h1>Scan des billets</h1>
+<div class="card" id="load">
+<b>1. Charger la liste</b><br><small>Le fichier guests.csv généré avec les billets. Il reste sur cet appareil.</small>
+<p><input type="file" id="file"></p>
+<small>Si le choix de fichier ne s’ouvre pas, ouvrez guests.csv, copiez tout son contenu et collez-le ici :</small>
+<p><textarea id="txt" rows="4" style="width:100%;font:13px monospace;border-radius:10px;border:1px solid var(--gold);padding:8px;background:var(--card);color:var(--tx)" placeholder="nom,code,table,fichier&#10;Marie Ngono,LAV-XXXXXXXX,5,001_Marie_Ngono.png"></textarea></p>
+<button id="paste">Charger la liste collée</button>
+</div>
+<div id="res"></div>
+<div class="card">
+<b>2. Scanner</b>
+<p><video id="v" playsinline muted></video></p>
+<div class="row"><button id="cam">Activer la caméra</button><button id="snap" class="sec">📷 Photographier le QR</button><input type="file" id="pic" accept="image/*" capture="environment" style="display:none"></div>
+<p class="row"><input id="man" placeholder="Code manuel (LAV-…)" autocapitalize="characters"><button id="ok" class="sec">Valider</button></p>
+</div>
+<div class="card"><b id="cnt">Aucune liste chargée</b><br>
+<div class="row" style="margin-top:8px"><button id="exp" class="sec">Exporter les entrées</button><button id="rst" class="sec">Réinitialiser</button></div></div>
+<canvas id="c" style="display:none"></canvas>
+<script>
+const $=id=>document.getElementById(id);
+let guests={}, last="", lastT=0;
+function save(){try{localStorage.setItem("billets",JSON.stringify(guests))}catch(e){}}
+function load(){try{const s=localStorage.getItem("billets");if(s){guests=JSON.parse(s);count()}}catch(e){}}
+function count(){const a=Object.values(guests);const n=a.filter(g=>g.in).length;$("cnt").textContent=a.length?`${n} / ${a.length} invités entrés`:"Aucune liste chargée"}
+function show(t,col){const r=$("res");r.style.display="block";r.style.background=col;r.innerHTML=t;if(navigator.vibrate)navigator.vibrate(col==="var(--ok)"?80:[120,60,120])}
+function tb(g){if(!g.table)return "";return "<br>🪑 "+(/^\d+$/.test(g.table)?"Table "+g.table:g.table)}
+function check(code){
+  code=(code||"").trim().toUpperCase();
+  const g=guests[code];
+  if(!Object.keys(guests).length)return show("Chargez d’abord la liste","var(--warn)");
+  if(!g)return show("✖ Billet inconnu<br><small>"+code+"</small>","var(--ko)");
+  if(g.in)return show("⚠ Déjà utilisé<br>"+g.nom+tb(g)+"<br><small>entré à "+g.at+"</small>","var(--warn)");
+  g.in=true;g.at=new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});save();count();
+  show("✔ Bienvenue<br>"+g.nom+tb(g),"var(--ok)");
+}
+function parse(txt){
+  const lines=txt.replace(/\r/g,"").split("\n").filter(Boolean);
+  if(lines.length<2)return show("Liste vide ou invalide","var(--ko)");
+  const head=lines[0].split(",").map(h=>h.trim().toLowerCase());
+  const ti=head.indexOf("table");
+  const old=guests;guests={};
+  lines.slice(1).forEach(l=>{const p=l.split(",");const code=(p[1]||"").trim().toUpperCase();if(code)guests[code]={nom:p[0].trim(),table:ti>-1?(p[ti]||"").trim():"",in:!!(old[code]&&old[code].in),at:old[code]?old[code].at:""}});
+  save();count();show(Object.keys(guests).length+" invités chargés","var(--ok)");
+};
+$("file").onchange=async e=>{const f=e.target.files[0];if(f)parse(await f.text())};
+$("paste").onclick=()=>parse($("txt").value);
+$("ok").onclick=()=>{check($("man").value);$("man").value=""};
+$("rst").onclick=()=>{if(confirm("Remettre toutes les entrées à zéro ?")){Object.values(guests).forEach(g=>{g.in=false;g.at=""});save();count()}};
+$("exp").onclick=()=>{
+  const csv="nom,code,table,entre,heure\n"+Object.entries(guests).map(([c,g])=>[g.nom,c,g.table,g.in?"oui":"non",g.at].join(",")).join("\n");
+  const a=document.createElement("a");a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);a.download="entrees.csv";a.click();
+};
+$("cam").onclick=async()=>{
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    const v=$("v");v.srcObject=s;v.style.display="block";await v.play();$("cam").style.display="none";tick();
+  }catch(e){show("Caméra indisponible ("+(e.name||"erreur")+"). Utilisez le code manuel.","var(--warn)")}
+};
+function tick(){
+  const v=$("v"),c=$("c");
+  if(v.readyState===v.HAVE_ENOUGH_DATA){
+    c.width=v.videoWidth;c.height=v.videoHeight;
+    const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(v,0,0);
+    const q=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+    if(q&&q.data&&(q.data!==last||Date.now()-lastT>3000)){last=q.data;lastT=Date.now();check(q.data)}
+  }
+  requestAnimationFrame(tick);
+}
+$("snap").onclick=()=>$("pic").click();
+$("pic").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const im=new Image();
+  im.onload=()=>{
+    const m=Math.min(1,1200/Math.max(im.width,im.height));
+    const c=$("c");c.width=im.width*m;c.height=im.height*m;
+    const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(im,0,0,c.width,c.height);
+    const q=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+    URL.revokeObjectURL(im.src);e.target.value="";
+    if(q&&q.data)check(q.data);else show("QR non lu. Rapprochez-vous et réessayez.","var(--warn)");
+  };
+  im.onerror=()=>show("Image illisible","var(--ko)");
+  im.src=URL.createObjectURL(f);
+};
+load();
+</script></body></html>
